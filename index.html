@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RGB to Grayscale & Histogram - Clean Version</title>
+    <style>
+        /* CSS Custom Properties untuk maintainability */
+        :root {
+            --color-bg-primary: linear-gradient(135deg, #1e3c72 0%, #2a5298 50%, #7e22ce 100%);
+            --color-white: #ffffff;
+            --color-text-muted: #a0aec0;
+            --color-primary: #7877c6;
+            --color-success: #48bb78;
+            --color-warning: #ed8936;
+            --color-info: #4299e1;
+            --color-danger: #f56565;
+            
+            --border-radius: 12px;
+            --shadow-sm: 0 8px 20px rgba(0,0,0,0.2);
+            --shadow-md: 0 12px 30px rgba(0,0,0,0.3);
+            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            
+            --canvas-bg: #1a1a2e;
+        }
+
+        /* Reset & Base */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: var(--color-bg-primary);
+            background-size: 200% 200%;
+            animation: gradientShift 15s ease infinite;
+            min-height: 100vh;
+            padding: 2rem;
+            position: relative;
+            overflow-x: hidden;
+        }
+
+        /* Animations */
+        @keyframes gradientShift { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+
+        /* Decorative Elements (simplified untuk performance) */
+        .decorative-particles { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+        .particle { 
+            position: absolute; 
+            width: 3px; height: 3px; 
+            background: rgba(255,255,255,0.6); 
+            border-radius: 50%; 
+            animation: particleFloat 20s infinite linear; 
+        }
+
+        /* Main Layout */
+        .main-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            position: relative;
+            z-index: 10;
+        }
+
+        /* Header Section */
+        .app-header {
+            text-align: center;
+            margin-bottom: 3rem;
+        }
+        .app-title {
+            color: var(--color-white);
+            font-size: clamp(2rem, 5vw, 3.5rem);
+            font-weight: 800;
+            margin-bottom: 0.5rem;
+            text-shadow: 0 0 20px rgba(120,119,198,0.5);
+        }
+        .app-subtitle {
+            color: var(--color-text-muted);
+            font-size: 1.1rem;
+        }
+
+        /* Upload Section */
+        .upload-zone {
+            text-align: center;
+            margin-bottom: 2.5rem;
+        }
+        .file-input { display: none; }
+        .upload-trigger {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 1rem 2rem;
+            background: linear-gradient(135deg, var(--color-primary), #9b59b6);
+            color: var(--color-white);
+            border: none;
+            border-radius: var(--border-radius);
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: var(--transition);
+            box-shadow: var(--shadow-sm);
+        }
+        .upload-trigger:hover { transform: translateY(-0.125rem); box-shadow: var(--shadow-md); }
+
+        /* Controls */
+        .image-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            justify-content: center;
+            margin-bottom: 2.5rem;
+        }
+        .action-btn {
+            padding: 0.875rem 1.75rem;
+            border: none;
+            border-radius: var(--border-radius);
+            cursor: pointer;
+            font-size: 0.95rem;
+            font-weight: 600;
+            transition: var(--transition);
+            position: relative;
+            backdrop-filter: blur(10px);
+            min-width: 160px;
+        }
+        .action-btn:not(:disabled):hover { transform: translateY(-0.125rem); }
+        .action-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .action-btn--grayscale { background: linear-gradient(135deg, var(--color-success), #38a169); color: var(--color-white); }
+        .action-btn--equalize { background: linear-gradient(135deg, #9f7aea, var(--color-primary)); color: var(--color-white); }
+        .action-btn--histogram { background: linear-gradient(135deg, var(--color-warning), #dd6b20); color: var(--color-white); }
+        .action-btn--download { background: linear-gradient(135deg, var(--color-info), #3182ce); color: var(--color-white); }
+        .action-btn--reset { background: linear-gradient(135deg, var(--color-danger), #e53e3e); color: var(--color-white); }
+
+        /* Canvas Panels */
+        .canvas-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+            gap: 2rem;
+            margin-bottom: 2.5rem;
+        }
+        .canvas-panel {
+            background: rgba(255,255,255,0.06);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 1.25rem;
+            padding: 2rem;
+            transition: var(--transition);
+        }
+        .canvas-panel:hover {
+            background: rgba(255,255,255,0.1);
+            transform: translateY(-0.25rem);
+            box-shadow: var(--shadow-md);
+        }
+        .canvas-panel__title {
+            color: var(--color-white);
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin-bottom: 1.25rem;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+        .canvas-panel__title::before {
+            content: '';
+            width: 4px;
+            height: 1.5rem;
+            background: linear-gradient(180deg, var(--color-primary), #ff6b6b);
+            border-radius: 2px;
+        }
+        .image-canvas {
+            max-width: 100%;
+            border-radius: var(--border-radius);
+            box-shadow: var(--shadow-sm);
+            background: var(--canvas-bg);
+            display: block;
+            margin: 0 auto;
+        }
+
+        /* Histogram Section */
+        .histogram-panel {
+            background: rgba(255,255,255,0.06);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 1.25rem;
+            padding: 2.5rem;
+            margin-top: 2.5rem;
+        }
+        .histogram-panel__title {
+            color: var(--color-white);
+            font-size: 1.75rem;
+            font-weight: 700;
+            margin-bottom: 2rem;
+            text-align: center;
+        }
+        .histogram-canvas-wrapper {
+            background: rgba(26,26,46,0.7);
+            border-radius: 1rem;
+            padding: 2rem;
+            border: 1px solid rgba(255,255,255,0.15);
+            margin-bottom: 2rem;
+            text-align: center;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 1.25rem;
+        }
+        .stat-card {
+            background: linear-gradient(135deg, rgba(120,119,198,0.25), rgba(155,89,182,0.25));
+            border: 2px solid rgba(120,119,198,0.4);
+            border-radius: 1rem;
+            padding: 1.25rem;
+            text-align: center;
+            transition: var(--transition);
+        }
+        .stat-card:hover {
+            transform: translateY(-0.25rem);
+            box-shadow: var(--shadow-md);
+            border-color: rgba(120,119,198,0.6);
+        }
+        .stat-label {
+            color: var(--color-text-muted);
+            font-size: 0.85rem;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .stat-value {
+            color: var(--color-white);
+            font-size: 1.75rem;
+            font-weight: 800;
+            line-height: 1;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            body { padding: 1rem; }
+            .canvas-grid { grid-template-columns: 1fr; gap: 1.5rem; }
+            .image-controls { flex-direction: column; align-items: stretch; }
+            .action-btn { justify-content: center; }
+        }
+
+        /* Accessibility */
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Simplified decorative elements -->
+    <div class="decorative-particles" id="particles-container" aria-hidden="true"></div>
+
+    <main class="main-container" role="main">
+        <!-- Header -->
+        <header class="app-header">
+            <h1 class="app-title">RGB to Grayscale & Histogram</h1>
+            <p class="app-subtitle">Konversi gambar RGB ke grayscale dengan analisis histogram lengkap</p>
+        </header>
+
+        <!-- Upload Section -->
+        <section class="upload-zone" aria-labelledby="upload-heading">
+            <h2 id="upload-heading" class="visually-hidden">Upload Gambar</h2>
+            <input type="file" id="file-input" class="file-input" accept="image/*" aria-describedby="file-help">
+            <label for="file-input" class="upload-trigger" role="button">
+                📁 Pilih atau Drag Gambar
+            </label>
+            <p id="file-help" class="visually-hidden">Format: JPG, PNG, GIF, WebP. Max 10MB</p>
+        </section>
+
+        <!-- Action Controls -->
+        <nav class="image-controls" aria-label="Image processing controls">
+            <button class="action-btn action-btn--grayscale" id="grayscale-btn" disabled aria-label="Konversi ke Grayscale">
+                🎨 Konversi Grayscale
+            </button>
+            <button class="action-btn action-btn--equalize" id="equalize-btn" disabled aria-label="Histogram Equalization">
+                ⚡ Equalization
+            </button>
+            <button class="action-btn action-btn--histogram" id="histogram-btn" disabled aria-label="Generate Histogram">
+                📊 Histogram
+            </button>
+            <button class="action-btn action-btn--download" id="download-btn" disabled aria-label="Download hasil">
+                💾 Download
+            </button>
+            <button class="action-btn action-btn--reset" id="reset-btn" disabled aria-label="Reset semua">
+                🔄 Reset
+            </button>
+        </nav>
+
+        <!-- Canvas Display -->
+        <section class="canvas-grid" aria-label="Image canvases">
+            <figure class="canvas-panel canvas-panel--original">
+                <figcaption class="canvas-panel__title">Gambar Asli</figcaption>
+                <canvas id="original-canvas" class="image-canvas" aria-label="Gambar asli"></canvas>
+            </figure>
+            <figure class="canvas-panel canvas-panel--processed">
+                <figcaption class="canvas-panel__title">Hasil Grayscale</figcaption>
+                <canvas id="grayscale-canvas" class="image-canvas" aria-label="Gambar grayscale"></canvas>
+            </figure>
+            <figure class="canvas-panel canvas-panel--equalized" id="equalized-panel" style="display: none;">
+                <figcaption class="canvas-panel__title">Hasil Equalized</figcaption>
+                <canvas id="equalized-canvas" class="image-canvas" aria-label="Gambar equalized"></canvas>
+            </figure>
+        </section>
+
+        <!-- Histogram Analysis -->
+        <section class="histogram-panel" id="histogram-panel" style="display: none;" aria-label="Histogram analysis">
+            <h2 class="histogram-panel__title">📊 Analisis Histogram</h2>
+            <div class="histogram-canvas-wrapper">
+                <canvas id="histogram-canvas" width="800" height="400" aria-label="Histogram plot"></canvas>
+            </div>
+            <div class="stats-grid" id="stats-grid"></div>
+        </section>
+    </main>
+
+    <script>
+        // ========================================
+        // CONSTANTS - No more magic numbers!
+        // ========================================
+        const CONSTANTS = {
+            GRAYSCALE_WEIGHTS: { r: 0.299, g: 0.587, b: 0.114 },
+            HISTOGRAM_BINS: 256,
+            MAX_FILE_SIZE: 10 * 1024 * 1024, // 10MB
+            PARTICLE_COUNT: 30
+        };
+
+        // DOM Elements (cached untuk performance)
+        const DOM = {
+            fileInput: document.getElementById('file-input'),
+            originalCanvas: document.getElementById('original-canvas'),
+            grayscaleCanvas: document.getElementById('grayscale-canvas'),
+            equalizedCanvas: document.getElementById('equalized-canvas'),
+            equalizedPanel: document.getElementById('equalized-panel'),
+            histogramCanvas: document.getElementById('histogram-canvas'),
+            histogramPanel: document.getElementById('histogram-panel'),
+            statsGrid: document.getElementById('stats-grid'),
+            grayscaleBtn: document.getElementById('grayscale-btn'),
+            equalizeBtn: document.getElementById('equalize-btn'),
+            histogramBtn: document.getElementById('histogram-btn'),
+            downloadBtn: document.getElementById('download-btn'),
+            resetBtn: document.getElementById('reset-btn'),
+            particlesContainer: document.getElementById('particles-container')
+        };
+
+        // State
+        let appState = {
+            originalImageData: null,
+            grayscaleImageData: null,
+            equalizedImageData: null
+        };
+
+        // ========================================
+        // UTILITY FUNCTIONS
+        // ========================================
+        /**
+         * Generate decorative particles (simplified)
+         */
+        function initParticles() {
+            for (let i = 0; i < CONSTANTS.PARTICLE_COUNT; i++) {
+                const particle = document.createElement('div');
+                particle.className = 'particle';
+                particle.style.left = `${Math.random() * 100}%`;
+                particle.style.animationDelay = `${Math.random() * 20}s`;
+                particle.style.animationDuration = `${12 + Math.random() * 8}s`;
+                DOM.particlesContainer.appendChild(particle);
+            }
+        }
+
+        /**
+         * Validate file before processing
+         */
+        function validateFile(file) {
+            if (!file.type.startsWith('image/')) {
+                throw new Error('File harus format gambar (JPG, PNG, GIF, WebP)');
+            }
+            if (file.size > CONSTANTS.MAX_FILE_SIZE) {
+                throw new Error(`File terlalu besar. Maksimal ${CONSTANTS.MAX_FILE_SIZE / (1024*1024)}MB`);
+            }
+            return true;
+        }
+
+        /**
+         * Clear all canvases
+         */
+        function clearCanvases() {
+            Object.values(DOM).filter(canvas => canvas instanceof HTMLCanvasElement)
+                .forEach(canvas => canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height));
+        }
+
+        // ========================================
+        // IMAGE PROCESSING FUNCTIONS (Modular!)
+        // ========================================
+        /**
+         * Convert RGB image data ke grayscale
+         * @param {ImageData} imageData - Original RGB image data
+         * @returns {ImageData} Grayscale image data
+         */
+        function convertToGrayscale(imageData) {
+            const grayscaleData = new ImageData(imageData.width, imageData.height);
+            const data = imageData.data;
+            
+            for (let i = 0; i < data.length; i += 4) {
+                const gray = Math.round(
+                    data[i] * CONSTANTS.GRAYSCALE_WEIGHTS.r +
+                    data[i+1] * CONSTANTS.GRAYSCALE_WEIGHTS.g +
+                    data[i+2] * CONSTANTS.GRAYSCALE_WEIGHTS.b
+                );
+                
+                grayscaleData.data[i] = gray;
+                grayscaleData.data[i+1] = gray;
+                grayscaleData.data[i+2] = gray;
+                grayscaleData.data[i+3] = data[i+3];
+            }
+            
+            return grayscaleData;
+        }
+
+        /**
+         * Histogram Equalization pada grayscale image
+         * @param {ImageData} grayscaleData 
+         * @returns {ImageData} Equalized image data
+         */
+        function performHistogramEqualization(grayscaleData) {
+            // Calculate histogram
+            const histogram = new Array(CONSTANTS.HISTOGRAM_BINS).fill(0);
+            for (let i = 0; i < grayscaleData.data.length; i += 4) {
+                histogram[grayscaleData.data[i]]++;
+            }
+
+            // CDF
+            const cdf = new Array(CONSTANTS.HISTOGRAM_BINS).fill(0);
+            cdf[0] = histogram[0];
+            for (let i = 1; i < CONSTANTS.HISTOGRAM_BINS; i++) {
+                cdf[i] = cdf[i-1] + histogram[i];
+            }
+
+            // Normalize CDF & create lookup table
+            const totalPixels = grayscaleData.width * grayscaleData.height;
+            const cdfMin = cdf.find(val => val > 0) || 0;
+            const lookupTable = new Array(CONSTANTS.HISTOGRAM_BINS);
+            
+            for (let i = 0; i < CONSTANTS.HISTOGRAM_BINS; i++) {
+                lookupTable[i] = totalPixels - cdfMin === 0 
+                    ? i 
+                    : Math.round(((cdf[i] - cdfMin) / (totalPixels - cdfMin)) * 255);
+            }
+
+            // Apply transformation
+            const equalizedData = new ImageData(grayscaleData.width, grayscaleData.height);
+            for (let i = 0; i < grayscaleData.data.length; i += 4) {
+                const gray = grayscaleData.data[i];
+                const newGray = lookupTable[gray];
+                equalizedData.data[i] = newGray;
+                equalizedData.data[i+1] = newGray;
+                equalizedData.data[i+2] = newGray;
+                equalizedData.data[i+3] = grayscaleData.data[i+3];
+            }
+
+            return { equalizedData, histogram }; // Return histogram juga untuk efficiency
+        }
+
+        /**
+         * Render histogram chart
+         * @param {Array<number>} histogram 
+         * @param {HTMLCanvasElement} canvas 
+         */
+        function renderHistogram(histogram, canvas) {
+            const ctx = canvas.getContext('2d');
+            const { width, height } = canvas;
+            const maxFreq = Math.max(...histogram);
+            const barWidth = width / CONSTANTS.HISTOGRAM_BINS;
+
+            // Clear & background
+            ctx.fillStyle = 'var(--canvas-bg)';
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw bars
+            for (let i = 0; i < CONSTANTS.HISTOGRAM_BINS; i++) {
+                const barHeight = (histogram[i] / maxFreq) * (height - 60);
+                const x = i * barWidth;
+                
+                const gradient = ctx.createLinearGradient(0, height - 20, 0, height - barHeight - 20);
+                gradient.addColorStop(0, 'var(--color-primary)');
+                gradient.addColorStop(1, '#ff6b6b');
+                
+                ctx.fillStyle = gradient;
+                ctx.fillRect(x, height - barHeight - 20, barWidth, barHeight);
+                ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(x, height - barHeight - 20, barWidth, barHeight);
+            }
+
+            // Axes labels
+            ctx.fillStyle = 'var(--color-text-muted)';
+            ctx.font = '12px system-ui';
+            ctx.textAlign = 'center';
+            for (let i = 0; i <= CONSTANTS.HISTOGRAM_BINS; i += 64) {
+                ctx.fillText(i.toString(), i * barWidth, height - 5);
+            }
+        }
+
+        /**
+         * Calculate image statistics dari histogram
+         */
+        function calculateImageStats(histogram, totalPixels) {
+            let sum = 0, sumSq = 0;
+            for (let i = 0; i < CONSTANTS.HISTOGRAM_BINS; i++) {
+                sum += i * histogram[i];
+                sumSq += i * i * histogram[i];
+            }
+
+            const mean = sum / totalPixels;
+            const variance = (sumSq / totalPixels) - (mean * mean);
+            const stdDev = Math.sqrt(variance);
+
+            let cumulative = 0, median = 0;
+            for (let i = 0; i < CONSTANTS.HISTOGRAM_BINS; i++) {
+                cumulative += histogram[i];
+                if (cumulative >= totalPixels / 2) {
+                    median = i;
+                    break;
+                }
+            }
+
+            const mode = histogram.indexOf(Math.max(...histogram));
+            const min = histogram.findIndex(val => val > 0);
+            const max = CONSTANTS.HISTOGRAM_BINS - 1 - [...histogram].reverse().findIndex(val => val > 0);
+
+            return { mean: mean.toFixed(2), median, mode, stdDev: stdDev.toFixed(2), min, max };
+        }
+
+        /**
+         * Display statistics cards
+         */
+        function displayStats(stats) {
+            DOM.statsGrid.innerHTML = `
+                <div class="stat-card"><div class="stat-label">Mean</div><div class="stat-value">${stats.mean}</div></div>
+                <div class="stat-card"><div class="stat-label">Median</div><div class="stat-value">${stats.median}</div></div>
+                <div class="stat-card"><div class="stat-label">Mode</div><div class="stat-value">${stats.mode}</div></div>
+                <div class="stat-card"><div class="stat-label">Std Dev</div><div class="stat-value">${stats.stdDev}</div></div>
+                <div class="stat-card"><div class="stat-label">Min</div><div class="stat-value">${stats.min}</div></div>
+                <div class="stat-card"><div class="stat-label">Max</div><div class="stat-value">${stats.max}</div></div>
+            `;
+        }
+
+        // ========================================
+        // EVENT HANDLERS (Single Responsibility)
+        // ========================================
+        function handleFileUpload(event) {
+            try {
+                const file = event.target.files[0];
+                if (!file) return;
+
+                validateFile(file);
+
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        processOriginalImage(img);
+                    };
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            } catch (error) {
+                alert(error.message); // TODO: Ganti dengan toast notification
+            }
+        }
+
+        function processOriginalImage(img) {
+            const ctx = DOM.originalCanvas.getContext('2d');
+            DOM.originalCanvas.width = img.width;
+            DOM.originalCanvas.height = img.height;
+            ctx.drawImage(img, 0, 0);
+            appState.originalImageData = ctx.getImageData(0, 0, img.width, img.height);
+
+            // Reset UI state
+            resetUIState();
+
+            // Enable first button
+            DOM.grayscaleBtn.disabled = false;
+            DOM.resetBtn.disabled = false;
+        }
+
+        function handleGrayscaleConvert() {
+            if (!appState.originalImageData) return;
+
+            DOM.grayscaleCanvas.width = appState.originalImageData.width;
+            DOM.grayscaleCanvas.height = appState.originalImageData.height;
+            
+            const ctx = DOM.grayscaleCanvas.getContext('2d');
+            appState.grayscaleImageData = convertToGrayscale(appState.originalImageData);
+            ctx.putImageData(appState.grayscaleImageData, 0, 0);
+
+            DOM.equalizeBtn.disabled = false;
+            DOM.histogramBtn.disabled = false;
+            DOM.downloadBtn.disabled = false;
+        }
+
+        function handleEqualize() {
+            if (!appState.grayscaleImageData) return;
+
+            DOM.equalizedCanvas.width = appState.grayscaleImageData.width;
+            DOM.equalizedCanvas.height = appState.grayscaleImageData.height;
+            
+            const ctx = DOM.equalizedCanvas.getContext('2d');
+            const result = performHistogramEqualization(appState.grayscaleImageData);
+            appState.equalizedImageData = result.equalizedData;
+            ctx.putImageData(appState.equalizedImageData, 0, 0);
+
+            DOM.equalizedPanel.style.display = 'block';
+        }
+
+        function handleHistogram() {
+            const targetData = appState.equalizedImageData || appState.grayscaleImageData;
+            if (!targetData) return;
+
+            const { histogram } = performHistogramEqualization(appState.grayscaleImageData);
+            renderHistogram(histogram, DOM.histogramCanvas);
+
+            const totalPixels = targetData.width * targetData.height;
+            const stats = calculateImageStats(histogram, totalPixels);
+            displayStats(stats);
+
+            DOM.histogramPanel.style.display = 'block';
+            DOM.histogramPanel.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function handleDownload() {
+            if (!appState.grayscaleImageData) return;
+            const link = document.createElement('a');
+            link.download = 'grayscale-image.png';
+            link.href = DOM.grayscaleCanvas.toDataURL();
+            link.click();
+        }
+
+        function handleReset() {
+            clearCanvases();
+            Object.assign(appState, { originalImageData: null, grayscaleImageData: null, equalizedImageData: null });
+            DOM.fileInput.value = '';
+            DOM.equalizedPanel.style.display = 'none';
+            DOM.histogramPanel.style.display = 'none';
+            DOM.statsGrid.innerHTML = '';
+            resetUIState();
+        }
+
+        function resetUIState() {
+            const buttons = [DOM.equalizeBtn, DOM.histogramBtn, DOM.downloadBtn];
+            buttons.forEach(btn => btn.disabled = true);
+        }
+
+        // ========================================
+        // INITIALIZATION
+        // ========================================
+        document.addEventListener('DOMContentLoaded', () => {
+            // Init particles
+            initParticles();
+
+            // Event listeners
+            DOM.fileInput.addEventListener('change', handleFileUpload);
+            DOM.grayscaleBtn.addEventListener('click', handleGrayscaleConvert);
+            DOM.equalizeBtn.addEventListener('click', handleEqualize);
+            DOM.histogramBtn.addEventListener('click', handleHistogram);
+            DOM.downloadBtn.addEventListener('click', handleDownload);
+            DOM.resetBtn.addEventListener('click', handleReset);
+        });
+    </script>
+
